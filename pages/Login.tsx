@@ -1,10 +1,10 @@
 
 import React, { useState } from 'react';
-import { signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
+import { signInWithPopup, GoogleAuthProvider, signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
 import { doc, setDoc, getDocs, collection, query, where, updateDoc, getDoc } from 'firebase/firestore';
 import { auth, db, logActivity } from '../firebase';
 import { UserRole, Invitation } from '../types';
-import { AlertCircle, Chrome } from 'lucide-react';
+import { AlertCircle, Chrome, KeyRound } from 'lucide-react';
 
 const Login: React.FC = () => {
   const [error, setError] = useState('');
@@ -80,6 +80,50 @@ const Login: React.FC = () => {
     }
   };
 
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [info, setInfo] = useState('');
+
+  // Accounts made from an invite link (no Google). The profile already exists (made by the
+  // acceptPasswordInvite function), so App.tsx takes over once the sign-in succeeds.
+  const handlePasswordLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loading) return;
+    setLoading(true);
+    setError('');
+    setInfo('');
+    try {
+      await signInWithEmailAndPassword(auth, email.toLowerCase().trim(), password);
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'].includes(code)) {
+        setError('الإيميل أو الباسوورد غلط. لو حسابك جوجل، ادخل بزرار Google.');
+      } else if (code === 'auth/too-many-requests') {
+        setError('محاولات كتير غلط. استنى شوية وجرّب تاني، أو استخدم "نسيت الباسوورد".');
+      } else if (code === 'auth/user-disabled') {
+        setError('الحساب ده متوقف. راجع الإدارة.');
+      } else {
+        setError('فشل تسجيل الدخول. جرّب تاني.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPassword = async () => {
+    const clean = email.toLowerCase().trim();
+    setError('');
+    setInfo('');
+    if (!clean) { setError('اكتب إيميلك الأول، وبعدين دوس "نسيت الباسوورد".'); return; }
+    try {
+      await sendPasswordResetEmail(auth, clean);
+    } catch (err) {
+      console.warn('password reset', err);
+    }
+    // Same answer either way, so the page doesn't reveal which emails have accounts.
+    setInfo('لو الإيميل ده ليه حساب بباسوورد، هيوصلك عليه رابط لتغيير الباسوورد (بص في الـ Spam كمان). لو موصلش، كلّم الإدارة تبعتلك رابط دعوة جديد.');
+  };
+
   const openInNewTab = () => {
     window.open(window.location.href, '_blank');
   };
@@ -103,9 +147,29 @@ const Login: React.FC = () => {
           </button>
         </div>
 
+        <div className="sg-crm-login-divider"><span>أو بالإيميل والباسوورد</span></div>
+
+        <form className="sg-crm-login-form" onSubmit={handlePasswordLogin}>
+          <label className="sgui-field">
+            <span>الإيميل</span>
+            <input required type="email" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
+          </label>
+          <label className="sgui-field">
+            <span>الباسوورد</span>
+            <input required type="password" dir="ltr" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          </label>
+          <button type="submit" disabled={loading} className="sgui-button">
+            <KeyRound size={18} aria-hidden="true" />
+            {loading ? 'جاري الدخول...' : 'دخول بالإيميل والباسوورد'}
+          </button>
+          <button type="button" onClick={handleResetPassword} className="sg-crm-login-link">نسيت الباسوورد؟</button>
+        </form>
+
+        {info && <div className="sg-crm-login-note" role="status"><span>{info}</span></div>}
+
         <div className="sg-crm-login-note">
           <AlertCircle size={14} aria-hidden="true" />
-          <span>استخدم إيميل Google المعتمد بتاعك. لو مش قادر تدخل، اتأكد إن الأدمن ضاف إيميلك في قائمة الوصول.</span>
+          <span>لو إيميلك Google ادخل بزرار Google. لو مش Google، الإدارة هتبعتلك رابط دعوة تعمل منه باسوورد، وبعدها تدخل بالإيميل والباسوورد.</span>
         </div>
       </div>
     </div>

@@ -103,6 +103,12 @@ const cases = [
   T('admin can deactivate an invitation', 'ALLOW', 'update', 'allowed_users/x@y.com', admin, adminP, { existing: { role: 'manager', isActive: true }, incoming: { role: 'manager', isActive: false } }),
   T('leader cannot create a manager invitation', 'DENY', 'create', 'invitations/i2', lead, leadP, { incoming: { email: 'x@y.com', role: 'manager', status: 'pending' } }),
   T('leader can create a sales invitation', 'ALLOW', 'create', 'invitations/i2', lead, leadP, { incoming: { email: 'x@y.com', role: 'sales_agent', status: 'pending' } }),
+  // --- email/password self sign-up (unverified email) gets nothing from an invitation ---
+  T('unverified email cannot self-create a profile from an invitation', 'DENY', 'create', 'users/z9', authOf('z9', 'stranger@gmail.com', false), [...strangerP, ...invite('stranger@gmail.com', { role: 'sales_agent', isActive: true })], { incoming: { email: 'stranger@gmail.com', role: 'sales_agent', name: 'x' } }),
+  T('unverified email cannot read the invitation', 'DENY', 'get', 'invitations/i1', authOf('z9', 'stranger@gmail.com', false), strangerP, { existing: { email: 'stranger@gmail.com' } }),
+  T('unverified email cannot read the invitation mirror', 'DENY', 'get', 'allowed_users/stranger@gmail.com', authOf('z9', 'stranger@gmail.com', false), strangerP, { existing: { email: 'stranger@gmail.com', role: 'sales_agent' } }),
+  T('unverified email cannot mark the invitation used', 'DENY', 'update', 'invitations/i1', authOf('z9', 'stranger@gmail.com', false), strangerP, { existing: { email: 'stranger@gmail.com', status: 'pending' }, incoming: { email: 'stranger@gmail.com', status: 'used' } }),
+  T('verified invitee can read the invitation mirror', 'ALLOW', 'get', 'allowed_users/stranger@gmail.com', stranger, strangerP, { existing: { email: 'stranger@gmail.com', role: 'sales_agent' } }),
   T('deactivated invitation cannot create a profile', 'DENY', 'create', 'users/z9', stranger, [...strangerP, ...invite('stranger@gmail.com', { role: 'sales_agent', isActive: false })], { incoming: { email: 'stranger@gmail.com', role: 'sales_agent', name: 'x' } }),
 
   // --- logs ---

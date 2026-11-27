@@ -72,6 +72,13 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/allowed_users/$(email)).data;
     }
 
+    // Email/password accounts can be made by anyone through the public Auth API with any
+    // address, unverified. Only a verified email (Google, or an account made by the
+    // acceptPasswordInvite function from a one-time invite link) may act on an invitation.
+    function hasVerifiedEmail() {
+      return isAuthenticated() && request.auth.token.email_verified == true;
+    }
+
     function hasActiveInvitation(email, role) {
       return exists(/databases/$(database)/documents/allowed_users/$(email)) &&
         invitationFor(email).get('isActive', true) == true &&
@@ -129,7 +136,7 @@ service cloud.firestore {
       allow create: if isAdmin() || (
         isOwner(userId) &&
         request.resource.data.email == request.auth.token.email &&
-        (isOwnerAccount() || hasActiveInvitation(request.auth.token.email, request.resource.data.role))
+        (isOwnerAccount() || (hasVerifiedEmail() && hasActiveInvitation(request.auth.token.email, request.resource.data.role)))
       );
       // An owner may only touch harmless fields; role/deactivation are admin-only.
       allow update: if isAdmin() || (
@@ -188,19 +195,19 @@ service cloud.firestore {
     // mark only their own (needed by the sign-in flow).
     match /invitations/{id} {
       allow read: if isTeamLeader() ||
-        (isAuthenticated() && resource.data.get('email', '') == request.auth.token.email);
+        (hasVerifiedEmail() && resource.data.get('email', '') == request.auth.token.email);
       // Only an admin can invite a leader/manager/admin; other leaders invite sales only.
       allow create: if isAdmin() || (isTeamLeader() && isSalesRole(request.resource.data.get('role', '')));
       allow delete: if isAdmin() || (isTeamLeader() && isSalesRole(resource.data.get('role', '')));
       allow update: if isTeamLeader() ||
-        (isAuthenticated() && resource.data.get('email', '') == request.auth.token.email &&
+        (hasVerifiedEmail() && resource.data.get('email', '') == request.auth.token.email &&
          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']));
     }
 
     // Mirror used by the rules above (docId = lower-case email). Leaders write it
     // together with the invitation.
     match /allowed_users/{email} {
-      allow read: if isTeamLeader() || (isAuthenticated() && request.auth.token.email == email);
+      allow read: if isTeamLeader() || (hasVerifiedEmail() && request.auth.token.email == email);
       // This mirror decides which role a person may self-create (users create rule), so a
       // non-admin leader may only grant / change / remove sales invitations.
       allow create: if isAdmin() || (isTeamLeader() && isSalesRole(request.resource.data.get('role', '')));

@@ -4,7 +4,8 @@ import { collection, query, orderBy, onSnapshot, addDoc, setDoc, doc, updateDoc,
 import { db, logActivity } from '../firebase';
 import { useAuth } from '../App';
 import { Invitation, UserRole } from '../types';
-import { UserPlus, Mail, Shield, Trash2, Clock, UserCheck, X } from 'lucide-react';
+import { UserPlus, Mail, Shield, Trash2, Clock, UserCheck, X, Link2, Copy } from 'lucide-react';
+import { makeInviteToken, buildInviteLink, INVITE_TTL_DAYS } from '../utils/inviteLink';
 import { usePagedList } from '../utils/usePagedQuery';
 import Pager from '../components/Pager';
 import FloatingPanel from '../components/FloatingPanel';
@@ -20,6 +21,9 @@ const InvitesManager: React.FC = () => {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<UserRole>(UserRole.SALES_AGENT);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Link for email + password sign-up, shown once right after it's made.
+  const [shownLink, setShownLink] = useState<{ email: string; url: string } | null>(null);
+  const [linkBusyId, setLinkBusyId] = useState<string | null>(null);
 
   const isAdmin = effectiveRole === UserRole.ADMIN;
   const isHighRole = isLeaderRole(effectiveRole) || isAdmin;
@@ -54,22 +58,25 @@ const InvitesManager: React.FC = () => {
     setIsSubmitting(true);
     try {
       const cleanEmail = email.toLowerCase().trim();
-      await addDoc(collection(db, 'invitations'), {
+      const { token, tokenHash } = await makeInviteToken();
+      // Mirror first: the invite link only works while allowed_users/<email> is active.
+      await setDoc(doc(db, 'allowed_users', cleanEmail), {
+        email: cleanEmail, role, isActive: true, invitedBy: user.uid, timestamp: Date.now()
+      });
+      const inviteRef = await addDoc(collection(db, 'invitations'), {
         email: cleanEmail,
         role,
-        token: '', // لم نعد بحاجة للتوكن
+        token: '', // the real token is never stored, only its hash
+        tokenHash,
+        tokenCreatedAt: Date.now(),
         status: 'pending',
         invitedBy: user.uid,
         invitedByName: user.name,
         timestamp: Date.now()
       });
-      // Mirror keyed by email: the Firestore rules use it to let ONLY invited people
-      // create their profile, with exactly this role.
-      await setDoc(doc(db, 'allowed_users', cleanEmail), {
-        email: cleanEmail, role, isActive: true, invitedBy: user.uid, timestamp: Date.now()
-      });
       await logActivity(user.uid, user.name, `إضافة بريد موثوق للتسجيل (${role})`, "invitation", email);
       setIsModalOpen(false);
+      setShownLink({ email: cleanEmail, url: buildInviteLink(inviteRef.id, token) });
       setEmail('');
       setRole(UserRole.SALES_AGENT);
     } catch (err) {
@@ -78,6 +85,30 @@ const InvitesManager: React.FC = () => {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  // A new link for a pending invite (the old one stops working). Needed for invites made
+  // before links existed, an expired link, or a lost one.
+  const handleNewLink = async (invite: Invitation) => {
+    if (!user || linkBusyId) return;
+    setLinkBusyId(invite.id);
+    try {
+      const { token, tokenHash } = await makeInviteToken();
+      await updateDoc(doc(db, 'invitations', invite.id), { tokenHash, tokenCreatedAt: Date.now() });
+      await logActivity(user.uid, user.name, 'إنشاء رابط دعوة بإيميل وباسوورد', 'invitation', invite.email);
+      setShownLink({ email: invite.email, url: buildInviteLink(invite.id, token) });
+    } catch (err) {
+      console.error(err);
+      alert('فشل إنشاء الرابط');
+    } finally {
+      setLinkBusyId(null);
+    }
+  };
+
+  const copyLink = async () => {
+    if (!shownLink) return;
+    try { await navigator.clipboard.writeText(shownLink.url); alert('اتنسخ الرابط'); }
+    catch { window.prompt('انسخ الرابط:', shownLink.url); }
   };
 
   if (!isHighRole) return <div className="text-center py-40 font-black">غير مصرح لك بدخول هذه الصفحة</div>;
@@ -127,6 +158,15 @@ const InvitesManager: React.FC = () => {
                   </td>
                   <td className="px-8 py-6 text-center text-xs text-slate-500 font-bold">{invite.invitedByName}</td>
                   <td className="px-8 py-6 text-center">
+                    <div className="flex items-center justify-center gap-2">
+                    {invite.status !== 'used' && (
+                      <button
+                        title="رابط دعوة للدخول بإيميل وباسوورد (لو الإيميل مش Google)"
+                        disabled={linkBusyId === invite.id}
+                        onClick={() => handleNewLink(invite)}
+                        className="p-3 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl hover:bg-primary-500 hover:text-white transition-all"
+                      ><Link2 size={16}/></button>
+                    )}
                     <button onClick={async () => { 
                       if(confirm(`هل أنت متأكد من حذف البريد [${invite.email}] من قائمة الوصول؟`)) {
                         try {
@@ -139,6 +179,7 @@ const InvitesManager: React.FC = () => {
                         }
                       }
                     }} className="p-3 bg-rose-50 text-rose-500 rounded-xl hover:bg-rose-500 hover:text-white transition-all"><Trash2 size={16}/></button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -186,7 +227,7 @@ const InvitesManager: React.FC = () => {
                </div>
                <div className="p-5 bg-primary-50/50 dark:bg-primary-500/5 rounded-2xl border border-primary-100 dark:border-primary-500/10">
                  <p className="text-[10px] font-bold text-slate-500 leading-relaxed text-right">
-                   بمجرد إضافة هذا الإيميل، سيتمكن الموظف من الدخول للنظام والقيام بـ "إنشاء حساب" ببريده الشخصي فوراً دون الحاجة لأكواد إضافية.
+                   لو الإيميل Google: الموظف يدخل بزرار Google على طول. لو مش Google: بعد الإضافة هيظهرلك رابط دعوة، ابعته للموظف على الواتساب، يفتحه ويعمل باسوورد ويدخل بالإيميل والباسوورد. الرابط يشتغل مرة واحدة ولمدة {INVITE_TTL_DAYS} أيام.
                  </p>
                </div>
                <button 
@@ -197,6 +238,33 @@ const InvitesManager: React.FC = () => {
                  {isSubmitting ? 'جاري الإضافة...' : 'إضافة للقائمة الموثوقة'}
                </button>
              </form>
+      </FloatingPanel>
+
+      <FloatingPanel
+        isOpen={!!shownLink}
+        onClose={() => setShownLink(null)}
+        title="رابط الدعوة"
+        icon={<Link2 className="text-primary-500" />}
+      >
+        {shownLink && (
+          <div className="space-y-4 pt-2 text-right">
+            <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
+              ابعت الرابط ده لـ <span dir="ltr">{shownLink.email}</span> (واتساب مثلاً). يفتحه ويعمل باسوورد، وبعدها يدخل بالإيميل والباسوورد.
+              الرابط يشتغل مرة واحدة ولمدة {INVITE_TTL_DAYS} أيام، وهيظهر هنا دلوقتي بس. لو ضاع اعمل رابط جديد من زرار الرابط في الجدول.
+            </p>
+            <input readOnly dir="ltr" value={shownLink.url} onFocus={(e) => e.currentTarget.select()}
+              className="w-full p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl text-xs font-mono text-slate-900 dark:text-white outline-none" />
+            <div className="flex gap-2">
+              <button type="button" onClick={copyLink} className="flex-1 py-4 bg-primary-500 text-white rounded-2xl font-black flex items-center justify-center gap-2 hover:bg-primary-600">
+                <Copy size={16} /> نسخ الرابط
+              </button>
+              <a href={`https://wa.me/?text=${encodeURIComponent('رابط إنشاء حسابك في نظام المبيعات: ' + shownLink.url)}`} target="_blank" rel="noopener noreferrer"
+                className="flex-1 py-4 bg-emerald-500 text-white rounded-2xl font-black flex items-center justify-center gap-2 hover:bg-emerald-600">
+                إرسال واتساب
+              </a>
+            </div>
+          </div>
+        )}
       </FloatingPanel>
     </div>
   );

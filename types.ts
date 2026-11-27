@@ -106,6 +106,8 @@ export interface Invitation {
   email: string;
   role: UserRole;
   status: 'pending' | 'used' | 'expired';
+  tokenHash?: string;      // SHA-256 of the one-time email+password invite link token
+  tokenCreatedAt?: number;
   invitedBy: string;
   invitedByName: string;
   timestamp: number;

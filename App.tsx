@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, createContext, useContext, lazy } from 'react';
+import React, { useState, useEffect, createContext, useContext, lazy, Suspense } from 'react';
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { onAuthStateChanged } from 'firebase/auth';
 // Namespaced import to fix "no exported member" errors.
@@ -27,6 +27,7 @@ const BackupManager = lazy(() => import('./pages/BackupManager'));
 const ServicesManager = lazy(() => import('./pages/ServicesManager'));
 const LabelsManager = lazy(() => import('./pages/LabelsManager'));
 const InvitesManager = lazy(() => import('./pages/InvitesManager'));
+const AcceptInvite = lazy(() => import('./pages/AcceptInvite'));
 const DuplicatesManager = lazy(() => import('./pages/DuplicatesManager'));
 const SyncReview = lazy(() => import('./pages/SyncReview'));
 const TodayWork = lazy(() => import('./pages/TodayWork'));
@@ -237,6 +238,8 @@ const App: React.FC = () => {
       <HashRouter>
         <Routes>
           <Route path="/login" element={!user ? <Login /> : <Navigate to="/" />} />
+          {/* One-time invite link for email + password accounts; open whether signed in or not. */}
+          <Route path="/invite" element={<Suspense fallback={<div className="sg-crm-loader"><span /></div>}><AcceptInvite /></Suspense>} />
           <Route element={user ? <ShiftProvider><Layout /></ShiftProvider> : <Navigate to="/login" />}>
             <Route path="/" element={<Dashboard />} />
             <Route path="/today" element={<TodayWork />} />

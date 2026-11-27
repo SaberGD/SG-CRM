@@ -1787,3 +1787,13 @@ exports.upsertClientFromAutomation = onRequest({ region: "us-central1", cors: tr
     return res.status(500).json({ error: "Unknown error in upsertClientFromAutomation" });
   }
 });
+
+// ---------------------------------------------------------------------------
+// Email + password accounts for invited staff without Google (see passwordInvite.js).
+// Public on purpose: the one-time invite token in the body is the credential.
+// ---------------------------------------------------------------------------
+const passwordInvite = require("./passwordInvite");
+exports.acceptPasswordInvite = onRequest(
+  { region: "us-central1", cors: true, maxInstances: 3, timeoutSeconds: 30 },
+  passwordInvite.makeHandler({ admin, db })
+);

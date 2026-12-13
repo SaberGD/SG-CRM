@@ -21,7 +21,7 @@ import { overdueConstraints } from '../utils/overdue';
 const INDEXES_LIVE = false;
 
 type Tab = 'overdue' | 'today' | 'upcoming' | 'checkin';
-type CheckInView = 'pending' | 'done';
+type CheckInView = 'pending' | 'upcoming' | 'done';
 
 const DAY_MS = 86400000;
 const endOfToday = () => new Date().setHours(23, 59, 59, 999);
@@ -37,7 +37,7 @@ const Notifications: React.FC = () => {
   const salesAgents = useAgentOptions([UserRole.SALES_AGENT, UserRole.TEAM_LEADER, UserRole.SUPERVISOR]);
 
   const [tab, setTab] = useState<Tab>('overdue');
-  // Inside the check-in tab: still to do (clients with nextCheckInDate) or the log of done ones (followups kind).
+  // Inside the check-in tab: due (today or missed), coming later, or the log of done ones (followups kind).
   const [checkInView, setCheckInView] = useState<CheckInView>('pending');
   const [filterServiceId, setFilterServiceId] = useState<string>('all');
   const [filterAgentId, setFilterAgentId] = useState<string>('all');
@@ -83,6 +83,7 @@ const Notifications: React.FC = () => {
   const activeRange: Exclude<Tab, 'checkin'> | 'day' | 'checkin' = isCheckInTab ? 'checkin' : dayMode ? 'day' : tab as Exclude<Tab, 'checkin'>;
 
   const [counts, setCounts] = useState<Record<Tab, number | undefined>>({ overdue: undefined, today: undefined, upcoming: undefined, checkin: undefined });
+  const [checkInLater, setCheckInLater] = useState<number | undefined>(undefined);
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
@@ -93,8 +94,12 @@ const Notifications: React.FC = () => {
         .catch((err) => console.error('Task count failed:', err));
     });
     // Pending personal check-ins (their own field, so they never mix with the tabs above).
-    getCountFromServer(query(ref, ...scope, where('nextCheckInDate', '>', 0)))
+    // Only what is due counts as work: the rest of the two-week cycle is listed apart.
+    getCountFromServer(query(ref, ...scope, where('nextCheckInDate', '>', 0), where('nextCheckInDate', '<=', endOfToday())))
       .then((r) => { if (!cancelled) setCounts((prev) => ({ ...prev, checkin: r.data().count })); })
+      .catch((err) => console.error('Check-in count failed:', err));
+    getCountFromServer(query(ref, ...scope, where('nextCheckInDate', '>', endOfToday())))
+      .then((r) => { if (!cancelled) setCheckInLater(r.data().count); })
       .catch((err) => console.error('Check-in count failed:', err));
     return () => { cancelled = true; };
   }, [user?.uid, scope, refreshKey]);
@@ -110,16 +115,20 @@ const Notifications: React.FC = () => {
   const total = activeRange === 'day' ? paged.total : counts[activeRange as Tab] ?? null;
   const pageCount = total === null || total === undefined ? paged.pageCount : Math.max(1, Math.ceil(total / paged.pageSize));
 
-  // Check-in tab, "المطلوبة": clients with a pending check-in, oldest first (same filters as the other tabs).
+  // Check-in tab, "المطلوبة" (due today or missed) and "الجاية", oldest first (same filters as the other tabs).
   const checkInPending = usePagedQuery<Client>({
     collectionName: 'clients',
-    constraints: user && isCheckInTab && checkInView === 'pending' ? [...scope, where('nextCheckInDate', '>', 0)] : null,
-    queryKey: JSON.stringify(['checkin', scopeId, isHighRole, filterAgentId, filterServiceId, refreshKey]),
+    constraints: user && isCheckInTab && checkInView !== 'done'
+      ? [...scope, ...(checkInView === 'upcoming'
+        ? [where('nextCheckInDate', '>', endOfToday())]
+        : [where('nextCheckInDate', '>', 0), where('nextCheckInDate', '<=', endOfToday())])]
+      : null,
+    queryKey: JSON.stringify(['checkin', checkInView, scopeId, isHighRole, filterAgentId, filterServiceId, refreshKey]),
     orderField: 'nextCheckInDate',
     orderDirection: 'asc',
     withTotal: false, // the tab count is the total
   });
-  const checkInPendingTotal = counts.checkin ?? null;
+  const checkInPendingTotal = (checkInView === 'upcoming' ? checkInLater : counts.checkin) ?? null;
   const checkInPendingPages = checkInPendingTotal === null ? checkInPending.pageCount : Math.max(1, Math.ceil(checkInPendingTotal / checkInPending.pageSize));
 
   // Check-in tab, "اتعملت": the log of done check-ins (followups of kind auto_booked), newest first.
@@ -217,16 +226,17 @@ const Notifications: React.FC = () => {
         {isCheckInTab && (
           <div className="sgui-segment" role="tablist" aria-label="الاطمئنان">
             <button type="button" role="tab" aria-selected={checkInView === 'pending'} className={checkInView === 'pending' ? 'is-active' : ''} onClick={() => setCheckInView('pending')}>المطلوبة{counts.checkin !== undefined ? ` (${counts.checkin})` : ''}</button>
+            <button type="button" role="tab" aria-selected={checkInView === 'upcoming'} className={checkInView === 'upcoming' ? 'is-active' : ''} onClick={() => setCheckInView('upcoming')}>الجاية{checkInLater !== undefined ? ` (${checkInLater})` : ''}</button>
             <button type="button" role="tab" aria-selected={checkInView === 'done'} className={checkInView === 'done' ? 'is-active' : ''} onClick={() => setCheckInView('done')}>اتعملت</button>
           </div>
         )}
 
-        {isCheckInTab && checkInView === 'pending' ? (
+        {isCheckInTab && checkInView !== 'done' ? (
           <>
             {checkInPending.loading && checkInPending.rows.length === 0 ? (
               <LoadingState />
             ) : checkInPending.rows.length === 0 ? (
-              <EmptyState message="مفيش اطمئنان مطلوب دلوقتي" icon={HeartHandshake} />
+              <EmptyState message={checkInView === 'upcoming' ? 'مفيش اطمئنان جاي' : 'مفيش اطمئنان مطلوب دلوقتي'} icon={HeartHandshake} />
             ) : (
               <div className="sgui-list">
                 {checkInPending.rows.map(task => (

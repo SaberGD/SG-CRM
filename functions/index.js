@@ -1073,9 +1073,10 @@ exports.accountingCrmBridge = onRequest({ region: "us-central1", cors: true, sec
     if (match?.ambiguous) return res.status(409).json({ error: "Multiple CRM clients match this phone" });
     if (!match) return res.json({ success: true, action: "no_match" });
 
-    const productCollection = booking.productType === "diploma" ? "diplomas" : "courses";
+    const productCollection = booking.productType === "diploma" ? "catalog_diplomas" : "catalog_courses"; // accounting catalog collections
     const product = booking.productId
       ? await accountingDocument(`${productCollection}/${encodeURIComponent(booking.productId)}`, actor.token)
+        .catch((error) => { console.warn("accounting product read failed:", error.message); return null; }) // only the name is used
       : null;
     const now = Date.now();
     await loadAutoFollowUp();

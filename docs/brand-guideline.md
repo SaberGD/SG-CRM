@@ -124,7 +124,7 @@ States: hover = `--sg-soft` background; focus = visible 2 px ring in `primary-50
 | Asset | Status |
 |---|---|
 | `manifest.json` theme `#10100f`, name `SG · المبيعات` | OK |
-| `icon.svg` | **Off-brand** — blue gradient + funnel glyph. Replace with red `--sg-red` tile + white Saber mark. Check `icon-192/512/maskable` PNGs and `apple-touch-icon.png` at the same time |
+| `icon.svg` + PNG icons | Red gradient (`primary-600→800`) tile, white funnel, orange accent dot (matches the logo's "+AI" tag). Regenerate all PNGs from the SVGs together |
 | Social/OG image | None — add when the login page becomes public-facing |
 
 ## 9. Don'ts

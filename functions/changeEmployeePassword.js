@@ -18,7 +18,7 @@ function makeHandler({ admin, db }) {
       return unauthorized();
     }
 
-    const { uid, password } = req.body || {};
+    const { uid, password, action = "change" } = req.body || {};
     try {
       const users = db.collection("users");
       const caller = (await users.doc(actor.uid).get()).data();
@@ -28,7 +28,10 @@ function makeHandler({ admin, db }) {
       if (typeof uid !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(uid) || uid === actor.uid) {
         return res.status(400).json({ error: "اختار حساب موظف آخر." });
       }
-      if (typeof password !== "string" || !password.trim() || password.length < 8 || password.length > 128) {
+      if (action !== "check" && action !== "change") {
+        return res.status(400).json({ error: "طلب غير صحيح." });
+      }
+      if (action === "change" && (typeof password !== "string" || !password.trim() || password.length < 8 || password.length > 128)) {
         return res.status(400).json({ error: "الباسورد لازم يكون من 8 لـ 128 حرف." });
       }
 
@@ -36,13 +39,18 @@ function makeHandler({ admin, db }) {
       if (!employee || employee.isDeactivated || !EMPLOYEE_ROLES.includes(employee.role)) {
         return res.status(403).json({ error: "اختار موظف نشط من غير صلاحية أدمن." });
       }
-      // Never add password sign-in to a federated account, even if its CRM profile says otherwise.
+      // Older profiles lack signInMethod. Check Auth on both preview and save.
       const account = await auth.getUser(uid);
-      if (account.disabled || account.email?.toLowerCase() === OWNER_EMAIL ||
-          employee.signInMethod !== "password" || account.providerData.length !== 1 ||
-          account.providerData[0].providerId !== "password") {
+      if (account.disabled || account.email?.toLowerCase() === OWNER_EMAIL) {
         return res.status(409).json({ error: "الحساب ده غير متاح لتغيير الباسورد من هنا." });
       }
+      if (account.providerData.some(p => p.providerId === "google.com")) {
+        return res.status(409).json({ error: "الحساب ده مرتبط بـ Google. الموظف يقدر يغيّر باسورد Google من إعدادات حسابه في Google." });
+      }
+      if (account.providerData.length !== 1 || account.providerData[0].providerId !== "password") {
+        return res.status(409).json({ error: "تغيير الباسورد متاح فقط لحسابات الإيميل والباسورد." });
+      }
+      if (action === "check") return res.json({ ok: true });
 
       // Firebase invalidates refresh tokens on a password change.
       await auth.updateUser(uid, { password });

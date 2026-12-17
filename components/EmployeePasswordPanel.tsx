@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, KeyRound } from 'lucide-react';
 import { auth } from '../firebase';
 import type { User } from '../types';
@@ -9,41 +9,59 @@ interface Props {
   onClose: () => void;
 }
 
+async function requestPasswordAction(body: { uid: string; action: 'check' } | { uid: string; action: 'change'; password: string }) {
+  if (!auth.currentUser) return 'سجّل الدخول تاني وحاول مرة أخرى.';
+  try {
+    const token = await auth.currentUser.getIdToken();
+    const response = await fetch('https://us-central1-sg-crm-e3a38.cloudfunctions.net/changeEmployeePassword', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+      redirect: 'error',
+      signal: AbortSignal.timeout(35000),
+    });
+    const result = await response.json();
+    if (response.ok && result.ok) return '';
+    return result.error || 'تعذّر تنفيذ الطلب.';
+  } catch {
+    return body.action === 'check'
+      ? 'تعذّر التحقق من طريقة الدخول. راجع الاتصال وافتح النافذة تاني.'
+      : 'ماقدرناش نتأكد من نتيجة التغيير. راجع الاتصال وحاول تاني.';
+  }
+}
+
 export default function EmployeePasswordPanel({ employee, onClose }: Props) {
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
 
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    requestPasswordAction({ uid: employee.uid, action: 'check' }).then(message => {
+      if (cancelled) return;
+      setError(message);
+      setReady(!message);
+    });
+    return () => { cancelled = true; };
+  }, [employee.uid]);
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || done) return;
+    if (!ready || saving || done) return;
     const form = new FormData(event.currentTarget);
     const password = String(form.get('password') || '');
     if (!password.trim() || password.length < 8 || password.length > 128) {
       return setError('الباسورد لازم يكون من 8 لـ 128 حرف.');
     }
     if (password !== form.get('confirmation')) return setError('الباسورد والتأكيد مش متطابقين.');
-    if (!auth.currentUser) return setError('سجّل الدخول تاني وحاول مرة أخرى.');
-
     setSaving(true);
     setError('');
-    try {
-      const token = await auth.currentUser.getIdToken();
-      const response = await fetch('https://us-central1-sg-crm-e3a38.cloudfunctions.net/changeEmployeePassword', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ uid: employee.uid, password }),
-        redirect: 'error',
-        signal: AbortSignal.timeout(35000),
-      });
-      const result = await response.json();
-      if (response.ok && result.ok) setDone(true);
-      else setError(result.error || 'تعذّر تغيير الباسورد.');
-    } catch {
-      setError('ماقدرناش نتأكد من نتيجة التغيير. راجع الاتصال وحاول تاني.');
-    } finally {
-      setSaving(false);
-    }
+    const message = await requestPasswordAction({ uid: employee.uid, action: 'change', password });
+    setSaving(false);
+    if (message) setError(message);
+    else setDone(true);
   }
 
   return (
@@ -53,7 +71,12 @@ export default function EmployeePasswordPanel({ employee, onClose }: Props) {
         <h3 className="font-bold">{employee.name}</h3>
         <bdi dir="ltr" className="text-sm text-slate-500">{employee.email}</bdi>
       </div>
-      {done ? (
+      {!ready ? (
+        <div className="grid gap-5">
+          <p role={error ? 'alert' : 'status'}>{error || 'جاري التحقق من طريقة دخول الموظف…'}</p>
+          <button type="button" className="sgui-button" onClick={onClose}>إغلاق</button>
+        </div>
+      ) : done ? (
         <div className="grid gap-5">
           <p role="status" className="flex items-center gap-2 font-bold text-emerald-600">
             <CheckCircle2 size={20} /> تم تغيير الباسورد بنجاح.

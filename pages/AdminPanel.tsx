@@ -650,8 +650,7 @@ const AdminPanel: React.FC = () => {
                       </span>
                     </td>
                     <td className="px-6 py-5">
-                      <div className="flex justify-center items-center gap-2">
-                        
+                      <div className="flex flex-wrap justify-center items-center gap-2">
                         {/* Standalone Transfer Button */}
                         {clientCount > 0 && (
                           <button
@@ -687,8 +686,7 @@ const AdminPanel: React.FC = () => {
                           )
                         )}
 
-                        {u.signInMethod === 'password' && !u.isDeactivated && u.uid !== user.uid &&
-                          !isAdminRole(u.role) && (
+                        {!u.isDeactivated && u.uid !== user.uid && !isAdminRole(u.role) && (
                           <button
                             type="button"
                             onClick={() => setPasswordTarget(u)}
@@ -724,7 +722,9 @@ const AdminPanel: React.FC = () => {
       </div>
 
       {passwordTarget && (
-        <EmployeePasswordPanel employee={passwordTarget} onClose={() => setPasswordTarget(null)} />
+        <div key={passwordTarget.uid}>
+          <EmployeePasswordPanel employee={passwordTarget} onClose={() => setPasswordTarget(null)} />
+        </div>
       )}
 
       {/* SHIFT RESET MODAL */}

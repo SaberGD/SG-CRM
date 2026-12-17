@@ -59,6 +59,29 @@ test("an admin updates only the selected password and the audit contains no cred
   }
 });
 
+test("older employees can change an existing Auth password without a profile marker", async () => {
+  const result = await run({ employee: { role: "sales_agent" }, body: { action: "change" } });
+  assert.equal(result.code, 200);
+  assert.deepEqual(result.updates, [{ uid: "e", data: { password } }]);
+});
+
+test("checking a password account does not change it or log a change, even with a password supplied", async () => {
+  for (const value of [undefined, password]) {
+    const result = await run({ employee: { role: "sales_agent" }, body: { action: "check", password: value } });
+    assert.equal(result.code, 200);
+    assert.deepEqual(result.response, { ok: true });
+    assert.deepEqual(result.updates, []);
+    assert.deepEqual(result.logs, []);
+  }
+});
+
+test("Google sign-in is explained before asking for a password", async () => {
+  const result = await run({ employee: { role: "sales_agent" }, providers: ["google.com"], body: { action: "check", password: undefined } });
+  assert.equal(result.code, 409);
+  assert.match(result.response.error, /Google/);
+  assert.deepEqual(result.updates, []);
+});
+
 for (const [label, options, status] of [
   ["GET", { method: "GET" }, 405],
   ["missing token", { authorization: "" }, 401],
@@ -76,7 +99,9 @@ for (const [label, options, status] of [
   ["disabled Auth account", { disabled: true }, 409],
   ["Google account", { providers: ["google.com"] }, 409],
   ["linked Google account", { providers: ["password", "google.com"] }, 409],
-  ["missing password marker", { employee: { role: "sales_agent" } }, 409],
+  ["no providers", { employee: { role: "sales_agent" }, providers: [] }, 409],
+  ["non-admin check", { caller: { role: "manager" }, body: { action: "check" } }, 403],
+  ["unknown action", { body: { action: "other" } }, 400],
   ["short password", { body: { password: "1234567" } }, 400],
   ["blank password", { body: { password: "        " } }, 400],
   ["long password", { body: { password: "a".repeat(129) } }, 400],

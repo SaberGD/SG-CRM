@@ -91,6 +91,7 @@ export interface Label {
 
 export interface User {
   uid: string;
+  signInMethod?: 'password' | 'google';
   email: string;
   name: string;
   role: UserRole;

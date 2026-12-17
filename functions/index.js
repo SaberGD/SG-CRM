@@ -1798,3 +1798,9 @@ exports.acceptPasswordInvite = onRequest(
   { region: "us-central1", cors: true, maxInstances: 3, timeoutSeconds: 30 },
   passwordInvite.makeHandler({ admin, db })
 );
+
+const changeEmployeePassword = require("./changeEmployeePassword");
+exports.changeEmployeePassword = onRequest(
+  { region: "us-central1", cors: true, maxInstances: 3, timeoutSeconds: 30 },
+  changeEmployeePassword.makeHandler({ admin, db })
+);

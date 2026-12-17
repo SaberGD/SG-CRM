@@ -8,7 +8,7 @@ import { db, logActivity } from '../firebase';
 import { useAuth } from '../App';
 import { User, UserRole, Client, FollowUp, ActivityLog, Shift } from '../types';
 import {
-  UserCog, Mail, ShieldAlert, Trash2, Search, Edit3,
+  UserCog, Mail, ShieldAlert, Trash2, Search, Edit3, KeyRound,
   X, Check, Users, Calendar, BarChart, Phone, Eye, ArrowLeft,
   FileText, Activity, AlertCircle, UserX, UserCheck, ArrowRightLeft,
   PauseCircle, CheckCircle2, RefreshCw, Sparkles, UserMinus, Coffee, Clock
@@ -16,9 +16,10 @@ import {
 import { usePagedList } from '../utils/usePagedQuery';
 import Pager from '../components/Pager';
 import FloatingPanel from '../components/FloatingPanel';
+import EmployeePasswordPanel from '../components/EmployeePasswordPanel';
 import { BREAK_DAILY_BUDGET_MS, BREAK_GRACE_MS, MAX_BREAK_SEGMENTS, getUsedBreakMs } from '../ShiftContext';
 import { formatDuration } from '../utils/time';
-import { isShiftTrackedRole } from '../utils/roles';
+import { isAdminRole, isShiftTrackedRole } from '../utils/roles';
 import { transferClients } from '../utils/transfers';
 
 function todayDateStr(): string {
@@ -57,6 +58,7 @@ const AdminPanel: React.FC = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
+  const [passwordTarget, setPasswordTarget] = useState<User | null>(null);
   const [userLogs, setUserLogs] = useState<ActivityLog[]>([]);
   
   const [editFormData, setEditFormData] = useState({ name: '', email: '', role: UserRole.SALES_AGENT });
@@ -114,7 +116,7 @@ const AdminPanel: React.FC = () => {
   useEffect(() => {
     // جلب كافة المستخدمين بدون أي فلترة أو ترتيب من جهة السيرفر لضمان ظهور الجميع
     const unsubUsers = onSnapshot(collection(db, 'users'), (snap) => {
-      const allUsers = snap.docs.map(d => ({ uid: d.id, ...d.data() } as User));
+      const allUsers = snap.docs.map(d => ({ ...d.data(), uid: d.id } as User));
       
       // الترتيب برمجياً هنا لضمان عدم اختفاء أي مستخدم
       const sorted = allUsers.sort((a, b) => {
@@ -685,6 +687,17 @@ const AdminPanel: React.FC = () => {
                           )
                         )}
 
+                        {u.signInMethod === 'password' && !u.isDeactivated && u.uid !== user.uid &&
+                          !isAdminRole(u.role) && (
+                          <button
+                            type="button"
+                            onClick={() => setPasswordTarget(u)}
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-primary-50 px-3 py-2 text-[11px] font-black text-primary-600 hover:bg-primary-100 dark:bg-primary-500/10 dark:text-primary-400"
+                            aria-label={`تغيير الباسورد للموظف ${u.name || u.email}`}
+                          >
+                            <KeyRound size={15} /> تغيير الباسورد
+                          </button>
+                        )}
                         {isShiftTrackedRole(u.role) && !u.isDeactivated && (
                           <button
                             onClick={() => handleOpenResetShiftModal(u)}
@@ -709,6 +722,10 @@ const AdminPanel: React.FC = () => {
         </div>
         <Pager page={usersPage.page} pageCount={usersPage.pageCount} reachablePage={usersPage.reachablePage} total={usersPage.total} pageSize={usersPage.pageSize} onPage={usersPage.goToPage} noun="موظف" />
       </div>
+
+      {passwordTarget && (
+        <EmployeePasswordPanel employee={passwordTarget} onClose={() => setPasswordTarget(null)} />
+      )}
 
       {/* SHIFT RESET MODAL */}
       {isResetShiftModalOpen && resettingUser && (
